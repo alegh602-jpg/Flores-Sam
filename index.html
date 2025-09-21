@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Ramo para Sam</title>
+<style>
+  :root{
+    --bg: #CDCDCD; /* fondo gris */
+    --center-text: #111;
+    --msg-bg: rgba(255,255,255,0.9);
+  }
+  html,body{
+    height:100%;
+    margin:0;
+    background:var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    -webkit-font-smoothing:antialiased;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    overflow:hidden;
+  }
+
+  /* contenedor absoluto que alberga las flores */
+  #stage{
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    touch-action: manipulation;
+  }
+
+  .sunflower {
+    position: absolute;
+    width: 100px;    /* tamaño inicial — será recalculado por JS para ajustar rejilla */
+    height: 100px;
+    transform-origin: center center;
+    transition: transform 1.2s cubic-bezier(.2,.9,.2,1), left 1.2s cubic-bezier(.2,.9,.2,1), top 1.2s cubic-bezier(.2,.9,.2,1), opacity 0.8s;
+    will-change: transform, left, top, opacity;
+    pointer-events: none;
+  }
+
+  /* pequeño efecto de escala al aparecer */
+  .sunflower.appear {
+    transform: scale(1);
+    opacity: 1;
+  }
+  .sunflower.hidden {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+
+  /* mensaje que aparece sobre el ramo */
+  #messageBox{
+    position: absolute;
+    top: 6vh;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: 900px;
+    width: calc(100% - 48px);
+    text-align:center;
+    z-index: 999;
+    padding: 18px 22px;
+    border-radius: 12px;
+    background: var(--msg-bg);
+    box-shadow: 0 6px 30px rgba(0,0,0,0.18);
+    opacity: 0;
+    transform-origin: center top;
+    transition: opacity 0.9s ease, transform 0.9s cubic-bezier(.2,.9,.2,1);
+    font-weight: 600;
+    color: var(--center-text);
+    line-height: 1.3;
+    font-size: 1.05rem;
+  }
+
+  #messageBox.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+
+  /* subtítulo pequeño */
+  #messageBox small{
+    display:block;
+    margin-top:10px;
+    font-weight:500;
+    color:#333;
+    font-size:0.9rem;
+  }
+
+  /* botón para reiniciar */
+  .controls {
+    position: absolute;
+    right: 18px;
+    bottom: 18px;
+    z-index: 1000;
+  }
+  .btn {
+    background:#111;
+    color:#fff;
+    border:none;
+    padding:10px 14px;
+    border-radius: 10px;
+    cursor:pointer;
+    font-weight:600;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.25);
+  }
+  .btn:active{ transform: translateY(1px); }
+
+  /* responsive tweaks */
+  @media (max-width:600px){
+    #messageBox { font-size: 0.95rem; padding:14px; top:4vh; }
+  }
+</style>
+</head>
+<body>
+  <div id="stage" aria-hidden="true"></div>
+
+  <div id="messageBox" role="status" aria-live="polite">
+    Sam, mi niño bonito, feliz día.<br>
+    Te quiero como no tienes idea, eres mi luz, mi motivo, mi calma.
+    Por favor nunca dejes de sonreír, te quiero mucho.
+  </div>
+
+  <div class="controls">
+    <button id="replay" class="btn" title="Repetir animación">Repetir</button>
+  </div>
+
+<script>
+/*
+ Funcionamiento general:
+ - Creamos una rejilla exacta de girasoles que cubra el viewport (sin espacios).
+ - Después de un tiempo, animamos todos los girasoles hacia el centro (con pequeñas variaciones)
+   para simular que forman un ramo. Mostramos el mensaje.
+ - Botón "Repetir" para volver a la animación inicial.
+*/
+
+/* === Generador de SVG (girasol simple y eficiente) ===
+   Usamos un SVG por flor; cada uno contiene:
+    - un conjunto de "petals" (elipses rotadas alrededor)
+    - un centro circular (marrón)
+    - un disco amarillo más claro en el centro para iluminación
+*/
+
+function createSunflowerSVG(size, petalCount = 14) {
+  const cx = size/2, cy = size/2;
+  const petalRadiusX = size * 0.22;
+  const petalRadiusY = size * 0.48;
+  const petalColor = "#ffc107"; // amarillo
+  const centerColor = "#8b5a2b"; // café
+  const innerCenter = "#ffd54a"; // centro brillante
+  let petals = '';
+  for(let i=0;i<petalCount;i++){
+    const angle = (360 / petalCount) * i;
+    // cada pétalo es una elipse movida hacia arriba (en coordenadas)
+    petals += `<ellipse rx="${petalRadiusX}" ry="${petalRadiusY}" cx="${cx}" cy="${cy - size*0.06}" fill="${petalColor}" transform="rotate(${angle} ${cx} ${cy})"/>`;
+  }
+
+  // centro oscuro y brillo
+  const centerRadius = size*0.22;
+  const innerRadius = size*0.12;
+  const svg = `
+    <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+      <defs>
+        <filter id="shadow-${Math.floor(Math.random()*10000)}" x="-50%" y="-50%" width="200%" height="200%">
+          <feDropShadow dx="0" dy="4" stdDeviation="6" flood-opacity="0.18"/>
+        </filter>
+      </defs>
+      <g filter="url(#shadow-${Math.floor(Math.random()*10000)})">
+        ${petals}
+        <circle cx="${cx}" cy="${cy}" r="${centerRadius}" fill="${centerColor}" />
+        <circle cx="${cx}" cy="${cy}" r="${innerRadius}" fill="${innerCenter}" />
+      </g>
+    </svg>
+  `;
+  return svg;
+}
+
+/* === lógica para llenar pantalla con una rejilla exacta === */
+const stage = document.getElementById('stage');
+const messageBox = document.getElementById('messageBox');
+const replayBtn = document.getElementById('replay');
+
+let sunflowerElements = []; // {el, row, col, size}
+let animating = false;
+
+function clearStage(){
+  sunflowerElements.forEach(s => {
+    if (s.el && s.el.parentNode) s.el.parentNode.removeChild(s.el);
+  });
+  sunflowerElements = [];
+}
+
+/* Crea la rejilla para cubrir exactamente la pantalla: 
+   - Elegimos un tamaño base aproximado (targetSize) y calculamos número de columnas y filas.
+   - Luego ajustamos sizeExact para que cols * sizeExact === width (sin espacios)
+     y rows * sizeExact === height.
+*/
+function fillScreenWithSunflowers() {
+  clearStage();
+  const w = Math.max(document.documentElement.clientWidth, window.innerWidth || 0);
+  const h = Math.max(document.documentElement.clientHeight, window.innerHeight || 0);
+
+  // tamaño objetivo (puedes ajustar si quieres girasoles más grandes o más pequeños)
+  let targetSize = Math.max(90, Math.min(160, Math.floor(Math.min(w,h) / 6)));
+  // calcula columnas y filas
+  let cols = Math.ceil(w / targetSize);
+  let rows = Math.ceil(h / targetSize);
+
+  // recalcula tamaño exacto para que quede perfectamente ajustado
+  const sizeX = Math.floor(w / cols);
+  const sizeY = Math.floor(h / rows);
+  // para mantener proporción casi cuadrada, elegimos el menor
+  const size = Math.max(48, Math.min(sizeX, sizeY));
+
+  // si el ajuste deja pequeñas lineas en borde por remainder, recalculamos cols/rows con el size fijo
+  cols = Math.ceil(w / size);
+  rows = Math.ceil(h / size);
+
+  // ajustar tamaño para que width/cols sea exacto usando float y dejar posiciones con px entero
+  const exactWidth = w / cols;
+  const exactHeight = h / rows;
+
+  // crear elementos
+  for (let r=0;r<rows;r++){
+    for (let c=0;c<cols;c++){
+      const el = document.createElement('div');
+      el.className = 'sunflower hidden';
+      // tamaño igual en px: usamos exactWidth/Height para llenar sin espacios
+      const elW = Math.ceil(exactWidth);
+      const elH = Math.ceil(exactHeight);
+      el.style.width = elW + 'px';
+      el.style.height = elH + 'px';
+
+      // posición exacta (usar left/top)
+      const left = Math.round(c * exactWidth);
+      const top  = Math.round(r * exactHeight);
+      el.style.left = left + 'px';
+      el.style.top  = top + 'px';
+
+      // centramos el SVG dentro del div; generamos con tamaño menor para que deje centro visible
+      const svgSize = Math.min(elW, elH) * 0.95;
+      el.innerHTML = createSunflowerSVG(svgSize, 14);
+
+      stage.appendChild(el);
+      sunflowerElements.push({ el, row: r, col: c, left, top, w: elW, h: elH });
+    }
+  }
+
+  // forzamos reflow y luego hacemos aparecer con pequeña animación
+  requestAnimationFrame(()=>{
+    sunflowerElements.forEach((s, idx) => {
+      // retardo escalonado para que se vea apareciendo poco a poco
+      const delay = (idx % 30) * 12; // ms
+      setTimeout(()=>{
+        s.el.classList.remove('hidden');
+        s.el.classList.add('appear');
+        // ligera oscilación inicial (scale y rotación aleatoria)
+        s.el.style.transform = `rotate(${(Math.random()*20-10)}deg) scale(${0.98 + Math.random()*0.06})`;
+      }, delay);
+    });
+  });
+
+  return { rows, cols, exactWidth, exactHeight, w, h, size };
+}
+
+/* Animación: reunir en centro formando ramo */
+function gatherToCenter() {
+  if (animating) return;
+  animating = true;
+  messageBox.classList.remove('show');
+
+  const vw = Math.max(document.documentElement.clientWidth, window.innerWidth || 0);
+  const vh = Math.max(document.documentElement.clientHeight, window.innerHeight || 0);
+  const centerX = vw / 2;
+  const centerY = vh / 2 + vh * 0.08; // ligeramente hacia abajo
+
+  // orden para animar desde afuera hacia adentro (opcional)
+  sunflowerElements.forEach((s, idx) => {
+    // calcular desplazamiento al centro
+    const elCenterX = s.left + s.w/2;
+    const elCenterY = s.top  + s.h/2;
+    // vector hacia el centro
+    const dx = centerX - elCenterX;
+    const dy = centerY - elCenterY;
+    // añadimos variación aleatoria para formar ramo (no todos exactamente el mismo sitio)
+    const jitter = Math.min(60, Math.max(18, s.w * 0.12)); // px
+    const offsetX = (Math.random()-0.5) * jitter;
+    const offsetY = (Math.random()-0.7) * jitter; // un poco más hacia arriba
+    // nueva posición left/top será: current left + dx + offsetX - (newWidth - oldWidth)/2
+    // pero simplificamos: colocamos transform translate para mover visualmente al centro
+    const delay = Math.random() * 700; // desfasado
+    setTimeout(()=>{
+      // reducir el tamaño para que se vean como ramo (scaling)
+      const scale = 0.55 + Math.random()*0.18; // variación en escala
+      // rotación ligera
+      const rot = Math.random()*60 - 30;
+      // animar left/top para que el navegador haga transición fluida
+      // calculamos destino absoluto (centro + offsets - la mitad del ancho/alto)
+      const destLeft = Math.round(centerX + offsetX - s.w*scale/2);
+      const destTop  = Math.round(centerY + offsetY - s.h*scale/2);
+
+      s.el.style.left = destLeft + 'px';
+      s.el.style.top  = destTop  + 'px';
+      s.el.style.transform = `rotate(${rot}deg) scale(${scale})`;
+      s.el.style.zIndex = 500 + Math.round(Math.random()*100);
+
+      // pequeñas delays en opacidad para dar profundidad
+      s.el.style.opacity = 0.98;
+    }, delay);
+  });
+
+  // mostrar mensaje después de que la mayoría han llegado
+  setTimeout(()=>{
+    messageBox.classList.add('show');
+    animating = false;
+  }, 1400 + Math.random()*700);
+}
+
+/* Replay: vuelve a llenar y reenviar */
+function startAnimationSequence(){
+  // primera fase: llenar pantalla
+  const grid = fillScreenWithSunflowers();
+  messageBox.classList.remove('show');
+
+  // después de un tiempo (para que se hayan aparecido todas), reunir al centro
+  const wait = 1500 + Math.min(1800, Math.max(600, (grid.rows*grid.cols)*6)); // tiempo adaptativo
+  setTimeout(()=> {
+    gatherToCenter();
+  }, wait);
+}
+
+/* reiniciar */
+replayBtn.addEventListener('click', () => {
+  if (animating) return;
+  // eliminamos actuales con un pequeño fade
+  sunflowerElements.forEach((s, idx) => {
+    setTimeout(()=> {
+      s.el.classList.add('hidden');
+      s.el.classList.remove('appear');
+      s.el.style.transform = 'scale(0.2)';
+    }, idx * 6);
+  });
+  // esperar y lanzar secuencia de nuevo
+  setTimeout(()=> startAnimationSequence(), 700);
+});
+
+/* re-ajustar en resize */
+let resizeTimer = null;
+window.addEventListener('resize', () => {
+  if (resizeTimer) clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    // reconstruye todo elegido
+    startAnimationSequence();
+  }, 350);
+});
+
+/* iniciar la primera vez */
+startAnimationSequence();
+
+</script>
+</body>
+</html>
